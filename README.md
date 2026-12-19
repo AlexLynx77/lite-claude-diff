@@ -30,7 +30,7 @@ Claude Code [hooks](https://docs.claude.com/en/docs/claude-code/hooks) are used 
 just before Claude modifies it:
 
 ```
-Claude Code ──PreToolUse (Write|Edit|MultiEdit)──▶ lite-claude-diff-hook.js
+Claude Code ──PreToolUse (file and shell tools)──▶ lite-claude-diff-hook.js
                                                        │ saves the original content
                                                        ▼
                                    ~/.lite-claude-diff/baselines/<sha1(path)>.json
@@ -43,6 +43,10 @@ Claude Code ──PreToolUse (Write|Edit|MultiEdit)──▶ lite-claude-diff-ho
 - **Reject** a change → the original lines are written back into the file.
 - When the file equals its baseline again, the baseline is deleted.
 - `PostToolUse` removes the baseline if the tool ended up changing nothing.
+- Shell commands (`Bash`, `PowerShell`: `sed`, scripts, `rm`, generators…) don't say which files they
+  change, so the project's files are snapshotted before each command and compared after it. The list is
+  git's (ignored files are left out); outside git, common build and dependency folders are skipped.
+  Contents are cached in `~/.lite-claude-diff/` so only modified files are read again.
 
 **Zero setup.** On first start the extension registers its hook once, at user level, in
 `~/.claude/settings.json` — so it applies to every project, with nothing written in your repos.
@@ -100,7 +104,9 @@ Press `F5` in VS Code to launch an Extension Development Host. Install a build w
 
 ## Limitations
 
-- Only edits made through Claude's file tools (`Write`, `Edit`, `MultiEdit`) are tracked; files changed
-  by shell commands (`sed`, `rm`, code generators…) are not.
-- Text files up to 5 MB; binary files are ignored.
+- Shell commands are only tracked inside the folder Claude Code was started in (at most 5000 files),
+  not in git-ignored files. Changes made by a background command after it returns are missed.
+- Anything that changes a file while a shell command runs (you, a formatter, a watcher) is shown as
+  Claude's. Files that end up identical to a new commit (`git commit`, `checkout`, `pull`) are not shown.
+- UTF-8 text files up to 5 MB; binary files are ignored.
 - Edits you make yourself to a file that has pending Claude changes are shown as part of those changes.

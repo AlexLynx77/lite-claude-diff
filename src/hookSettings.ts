@@ -9,8 +9,11 @@ import * as os from 'os';
 export const HOOK_MARKER = 'lite-claude-diff-hook';
 export const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 export const USER_SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
-const MATCHER = 'Write|Edit|MultiEdit';
-const EVENTS = ['PreToolUse', 'PostToolUse'];
+const MATCHER = 'Write|Edit|MultiEdit|Bash|PowerShell';
+// A failed command may still have changed files.
+const EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'];
+/** Seconds. The first snapshot of a large project reads all of it. */
+const TIMEOUT = 60;
 
 export type HookStatus = 'missing' | 'outdated' | 'installed';
 
@@ -78,11 +81,16 @@ export function hookStatus(expected: string, file = USER_SETTINGS): HookStatus {
     } catch {
         return 'missing';
     }
-    const ours = EVENTS.map((ev) => (settings.hooks?.[ev] ?? []).flatMap((g) => (g.hooks ?? []).filter(isOurs)));
+    const ours = EVENTS.map((ev) =>
+        (settings.hooks?.[ev] ?? []).flatMap((g) =>
+            (g.hooks ?? []).filter(isOurs).map((h) => ({ ...h, matcher: g.matcher })),
+        ),
+    );
     if (ours.every((h) => h.length === 0)) {
         return 'missing';
     }
-    return ours.every((h) => h.length === 1 && h[0].command === expected) ? 'installed' : 'outdated';
+    const upToDate = ours.every((h) => h.length === 1 && h[0].command === expected && h[0].matcher === MATCHER);
+    return upToDate ? 'installed' : 'outdated';
 }
 
 /** Throws if the settings file exists but is not valid JSON (it is then left untouched). */
@@ -91,7 +99,7 @@ export function installHook(command: string, file = USER_SETTINGS): void {
     strip(settings);
     settings.hooks ??= {};
     for (const ev of EVENTS) {
-        (settings.hooks[ev] ??= []).push({ matcher: MATCHER, hooks: [{ type: 'command', command, timeout: 10 }] });
+        (settings.hooks[ev] ??= []).push({ matcher: MATCHER, hooks: [{ type: 'command', command, timeout: TIMEOUT }] });
     }
     write(file, settings);
 }
